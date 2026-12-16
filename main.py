@@ -1,16 +1,14 @@
-from enum import StrEnum
 import os
-from pathlib import Path
 import sys
+from enum import StrEnum
+from pathlib import Path
 
+import psycopg
+from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from pgvector import Vector
-import psycopg
 from pgvector.psycopg import register_vector
-
-from dotenv import load_dotenv
-
 
 load_dotenv()
 
@@ -18,7 +16,6 @@ BASE_DIR = Path(__file__).resolve().parent
 
 EMBEDDING_MODEL = "gemini-embedding-001"
 DIMENSIONS = 768
-
 DATABASE_URL = os.environ["DATABASE_URL"]
 
 
@@ -28,43 +25,42 @@ class EmbeddingTaskType(StrEnum):
 
 
 def embed(texts: list[str], task_type: EmbeddingTaskType) -> list[list[float]]:
-    with genai.Client(api_key=os.environ['GEMINI_API_KEY']) as client:
+    with genai.Client(api_key=os.environ["GEMINI_API_KEY"]) as client:
         response = client.models.embed_content(
             model=EMBEDDING_MODEL,
             contents=texts,
             config=types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=DIMENSIONS
-            )
+                task_type=task_type, output_dimensionality=DIMENSIONS
+            ),
         )
-    
-    return [embedding.values for embedding in response.embeddings]
 
+    return [embedding.values for embedding in response.embeddings]
 
 
 def index_documents():
     paths = (BASE_DIR / "data" / "docs").glob("*")
-    doc_texts = [path.read_text() for path in paths]
+    doc_texts = [path.read_text(encoding="utf-8") for path in paths]
 
     with psycopg.connect(DATABASE_URL) as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-        conn.execute(f"""
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS chunks (
                 id SERIAL PRIMARY KEY,
                 content TEXT NOT NULL,
-                embedding vector({DIMENSIONS}) NOT NULL
+                embedding vector(768) NOT NULL
             )
         """)
         register_vector(conn)
 
-        vectors = embed(texts=doc_texts, task_type="RETRIEVAL_DOCUMENT")
+        vectors = embed(texts=doc_texts, task_type=EmbeddingTaskType.RETRIEVAL_DOCUMENT)
 
         for text, vector in zip(doc_texts, vectors):
             conn.execute(
                 """
-                INSERT INTO chunks (content, embedding)
-                VALUES (%s, %s)
-                """, (text, Vector(vector))
+                    INSERT INTO chunks (content, embedding)
+                    VALUES (%s, %s)
+                """,
+                (text, Vector(vector)),
             )
 
 
@@ -72,7 +68,9 @@ def search(question: str, top_k: int = 3):
     with psycopg.connect(DATABASE_URL) as conn:
         register_vector(conn)
 
-        question_vector = Vector(embed([question], task_type="RETRIEVAL_QUERY")[0])
+        question_vector = Vector(
+            embed([question], EmbeddingTaskType.RETRIEVAL_QUERY)[0]
+        )
 
         return conn.execute(
             """
@@ -80,7 +78,8 @@ def search(question: str, top_k: int = 3):
             FROM chunks
             ORDER BY distance
             LIMIT %s
-            """, (question_vector, top_k)
+            """,
+            (question_vector, top_k),
         ).fetchall()
 
 
