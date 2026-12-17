@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.ai.agent import build_agent
 from app.dependencies import LlmDep, SessionDep
-from app.schemas.ask import AgentRequest, ChatRequest, ChatResponse
+from app.schemas.ask import AgentRequest, ChatRequest
 from app.services.chat import get_answer
 
 router = APIRouter()
@@ -24,4 +24,4 @@ def agent(llm: LlmDep, payload: AgentRequest):
         config={"configurable": {"thread_id": payload.thread_id}},
     )
 
-    return ChatResponse(answer=results["messages"][-1].text)
+    return results["structured_response"]
